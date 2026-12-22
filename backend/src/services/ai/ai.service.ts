@@ -20,6 +20,11 @@ import { categoryToScore } from './schemas/lead-analysis.schema.js';
 import type { LlmProvider } from './llm/llm-provider.js';
 import type { VectorStore } from './rag/retriever.js';
 import { NotFoundError, ValidationError } from '../../utils/errors.js';
+import {
+  buildCalibrationReport,
+  type CalibrationReport,
+  type HumanDecision,
+} from './calibration/calibration.service.js';
 
 const log = childLogger('ai-service');
 
@@ -43,6 +48,14 @@ export interface AnalyzeLeadResult {
   approvalReason: string | null;
   applied: boolean;
   guardrails: AiAnalysisAttrs['guardrails'];
+  policy: AiAnalysisAttrs['policy'];
+  dataQuality: AiAnalysisAttrs['dataQuality'];
+  /** Structured BANT-style evidence extracted by the model. */
+  signals: AiAnalysisAttrs['signals'];
+  /** Caveats the model raised about the lead or the classification. */
+  risks: string[];
+  /** Field-level provenance for the verdict. */
+  evidence: AiAnalysisAttrs['evidence'];
   latencyMs: number;
   error?: string | null;
 }
@@ -142,6 +155,21 @@ export class AiService {
         grounded: state.guardrails.grounded,
         violations: state.guardrails.violations,
       },
+      policy: {
+        decision: state.policy.decision,
+        reason: state.policy.reason,
+        triggeredRules: state.policy.triggeredRules,
+      },
+      dataQuality: state.dataQuality,
+      signals: {
+        budget: state.analysis?.signals?.budget ?? null,
+        authority: state.analysis?.signals?.authority ?? null,
+        need: state.analysis?.signals?.need ?? null,
+        timeline: state.analysis?.signals?.timeline ?? null,
+        fit: state.analysis?.signals?.fit ?? null,
+      },
+      risks: state.analysis?.risks ?? [],
+      evidence: state.evidence,
       latencyMs: state.latencyMs,
       error: state.error,
     };
@@ -177,6 +205,15 @@ export class AiService {
         nextAction: state.analysis?.nextAction ?? null,
         reasons: state.analysis?.reasons ?? [],
         sources: state.chunks.map((chunk) => `${chunk.title} [${chunk.source}]`),
+        signals: {
+          budget: state.analysis?.signals?.budget ?? null,
+          authority: state.analysis?.signals?.authority ?? null,
+          need: state.analysis?.signals?.need ?? null,
+          timeline: state.analysis?.signals?.timeline ?? null,
+          fit: state.analysis?.signals?.fit ?? null,
+        },
+        risks: state.analysis?.risks ?? [],
+        evidence: state.evidence,
         inputSnapshot: state.inputSnapshot,
         rawOutput: state.rawOutput ?? null,
         guardrails: {
@@ -187,6 +224,12 @@ export class AiService {
           grounded: state.guardrails.grounded,
           violations: state.guardrails.violations,
         },
+        policy: {
+          decision: state.policy.decision,
+          reason: state.policy.reason,
+          triggeredRules: state.policy.triggeredRules,
+        },
+        dataQuality: state.dataQuality,
         requiresApproval: state.outcome === 'pending_approval',
         approvalReason: state.hitl.reason,
         humanOverride: {
@@ -305,7 +348,11 @@ export class AiService {
       throw new ValidationError('This analysis is not awaiting approval');
     }
 
-    const lead = await Lead.findOne({ _id: analysis.leadId, isDeleted: false }).exec();
+    const lead = await Lead.findOne({
+      _id: analysis.leadId,
+      ownerId: input.reviewerId,
+      isDeleted: false,
+    }).exec();
     if (!lead) {
       throw new NotFoundError('Lead');
     }
@@ -392,6 +439,23 @@ export class AiService {
       approvalReason: null,
       applied: input.action !== 'deny',
       guardrails: analysis.guardrails,
+      policy: analysis.policy,
+      dataQuality: analysis.dataQuality,
+      signals: analysis.signals ?? {
+        budget: null,
+        authority: null,
+        need: null,
+        timeline: null,
+        fit: null,
+      },
+      risks: analysis.risks ?? [],
+      evidence: analysis.evidence ?? {
+        fields: [],
+        statedRatio: 0,
+        enrichedRatio: 0,
+        presentSignals: [],
+        missingSignals: [],
+      },
       latencyMs: analysis.latencyMs,
       error: null,
     };
@@ -405,5 +469,40 @@ export class AiService {
       .populate('leadId', 'name email company status')
       .lean()
       .exec();
+  }
+
+  /**
+   * Reports how well the model has performed against this owner's human
+   * decisions.
+   *
+   * Scoped to the owner for the same reason every other read is: one tenant
+   * must never see another's calibration data.
+   *
+   * @param ownerId the owner whose decisions should be measured
+   * @param since only consider decisions made at or after this date
+   */
+  async calibrationReport(ownerId: string, since?: Date): Promise<CalibrationReport> {
+    const query: Record<string, unknown> = {
+      ownerId,
+      'humanOverride.action': { $exists: true },
+    };
+    if (since) {
+      query.createdAt = { $gte: since };
+    }
+
+    const analyses = await AiAnalysis.find(query)
+      .select('category confidence signals humanOverride')
+      .lean()
+      .exec();
+
+    const decisions: HumanDecision[] = analyses.map((analysis) => ({
+      modelCategory: (analysis.category as LeadCategory | null) ?? null,
+      finalCategory: (analysis.humanOverride?.finalCategory as LeadCategory | null) ?? null,
+      action: (analysis.humanOverride?.action as HumanDecision['action']) ?? 'denied',
+      modelConfidence: typeof analysis.confidence === 'number' ? analysis.confidence : null,
+      signals: (analysis.signals as HumanDecision['signals']) ?? null,
+    }));
+
+    return buildCalibrationReport(decisions);
   }
 }

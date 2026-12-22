@@ -131,6 +131,7 @@ export function buildRouter(deps: RouterDeps): Router {
     validate({ params: analysisIdParamSchema, body: approvalSchema }),
     aiController.resolveApproval,
   );
+  router.get('/ai/calibration', requireAuth, aiController.calibration);
 
   // ── Admin ─────────────────────────────────────────────────────────────
   router.get('/admin/leads', requireAuth, requireRole('Admin'), adminController.listAllLeads);

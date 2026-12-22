@@ -46,7 +46,7 @@ const PII_PATTERNS: Array<{ name: string; pattern: RegExp }> = [
 
 export interface GuardrailFinding {
   rule: string;
-  severity: 'low' | 'medium' | 'high';
+  severity: 'low' | 'medium' | 'high' | 'critical';
   excerpt: string;
 }
 

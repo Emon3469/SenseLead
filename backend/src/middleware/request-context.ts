@@ -25,19 +25,61 @@ export function correlationId(req: Request, res: Response, next: NextFunction): 
  * queries. It rejects NoSQL operator injection in the JSON body and oversized
  * payloads, both of which are classic attack vectors for MongoDB-backed APIs.
  */
-const FORBIDDEN_BODY_KEYS = ['$where', '$regex', '$gt', '$gte', '$lt', '$lte', '$ne', '$expr', '$function'];
+const FORBIDDEN_BODY_KEYS = new Set([
+  '$where',
+  '$regex',
+  '$gt',
+  '$gte',
+  '$lt',
+  '$lte',
+  '$ne',
+  '$eq',
+  '$in',
+  '$nin',
+  '$exists',
+  '$expr',
+  '$function',
+  '$accumulator',
+]);
+
+const PROTOTYPE_POLLUTION_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/**
+ * Finds the first forbidden key anywhere in a parsed JSON value.
+ *
+ * Walks nested objects and arrays. A top-level-only check is bypassed by
+ * wrapping the operator one level down, e.g. `{"email": {"$ne": null}}`.
+ * Depth is capped so a hostile, deeply nested body cannot exhaust the stack.
+ */
+export function findForbiddenKey(value: unknown, depth = 0): string | null {
+  if (depth > 20 || value === null || typeof value !== 'object') return null;
+
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = findForbiddenKey(item, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  for (const key of Object.keys(value)) {
+    if (FORBIDDEN_BODY_KEYS.has(key) || key.startsWith('$') || PROTOTYPE_POLLUTION_KEYS.has(key)) {
+      return key;
+    }
+    const found = findForbiddenKey((value as Record<string, unknown>)[key], depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
 
 export function sanitizeRequestBody(req: Request, res: Response, next: NextFunction): void {
-  if (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {
-    for (const key of Object.keys(req.body)) {
-      if (FORBIDDEN_BODY_KEYS.includes(key)) {
-        res.status(400).json({
-          error: { code: 'BAD_REQUEST', message: `Request body contains a forbidden key: ${key}` },
-          requestId: req.id,
-        });
-        return;
-      }
-    }
+  const forbidden = findForbiddenKey(req.body);
+  if (forbidden) {
+    res.status(400).json({
+      error: { code: 'BAD_REQUEST', message: `Request body contains a forbidden key: ${forbidden}` },
+      requestId: req.id,
+    });
+    return;
   }
   next();
 }

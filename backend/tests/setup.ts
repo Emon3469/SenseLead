@@ -21,4 +21,6 @@ process.env.AUTH_RATE_LIMIT_MAX = '1000';
 process.env.AI_RATE_LIMIT_MAX = '1000';
 process.env.ENRICHMENT_RATE_LIMIT_MAX = '1000';
 // Remove any inherited Redis configuration so tests never touch a real server.
+// `src/config/index.ts` also ignores REDIS_URL in test mode; this covers the
+// window before that module is imported.
 delete process.env.REDIS_URL;

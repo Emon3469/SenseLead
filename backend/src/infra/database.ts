@@ -23,7 +23,23 @@ let connected = false;
 export const dbCapabilities = {
   transactions: false,
   replicaSet: false,
+  /** Number of replica set members voting on a majority write. */
+  replicaSetMembers: 1,
 };
+
+/**
+ * Resolves the write concern to use for transactions.
+ *
+ * `w: 'majority'` means "acknowledged by a majority of the voting members".
+ * On a single-member replica set that majority is one node - exactly what
+ * `w: 1` already guarantees - but the driver still pays for the extra
+ * election round-trip to establish that quorum. On a multi-member production
+ * set the extra durability is genuinely wanted, so the setting is chosen from
+ * the detected topology rather than hard-coded.
+ */
+function resolveWriteConcern(): { w: 'majority' | 1 } {
+  return dbCapabilities.replicaSetMembers > 1 ? { w: 'majority' } : { w: 1 };
+}
 
 export async function connectDatabase(uri: string = config.mongo.uri): Promise<typeof mongoose> {
   if (connectionPromise) return connectionPromise;
@@ -68,10 +84,33 @@ async function detectCapabilities(connection: Connection): Promise<void> {
     const info = (await admin.command({ hello: 1 })) as { setName?: string; msg?: string };
     dbCapabilities.replicaSet = Boolean(info.setName) || info.msg === 'isdbgrid';
     dbCapabilities.transactions = dbCapabilities.replicaSet;
+    dbCapabilities.replicaSetMembers = await countVotingMembers(admin);
   } catch (error) {
     log.warn({ err: error }, 'Could not determine MongoDB capabilities; assuming no transactions');
     dbCapabilities.transactions = false;
     dbCapabilities.replicaSet = false;
+  }
+}
+
+/**
+ * Counts the voting members of the connected replica set.
+ *
+ * Returns 1 when the topology cannot be determined, which is the safe
+ * assumption: it selects `w: 1` rather than paying for a quorum round-trip
+ * that a single-node deployment cannot benefit from.
+ */
+async function countVotingMembers(admin: {
+  command: (cmd: Record<string, unknown>) => Promise<Record<string, unknown>>;
+}): Promise<number> {
+  try {
+    const status = (await admin.command({
+      replSetGetStatus: 1,
+    })) as { members?: Array<{ votes?: number }> };
+    const members = status.members ?? [];
+    const voters = members.filter((member) => (member.votes ?? 1) > 0).length;
+    return Math.max(voters, 1);
+  } catch {
+    return 1;
   }
 }
 
@@ -118,7 +157,7 @@ export async function withTransaction<T>(
       },
       {
         readConcern: { level: 'snapshot' },
-        writeConcern: { w: 'majority' },
+        writeConcern: resolveWriteConcern(),
         readPreference: 'primary',
         maxCommitTimeMS: 10_000,
       },

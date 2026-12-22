@@ -9,7 +9,11 @@ import { config as loadDotenv } from 'dotenv';
 import path from 'node:path';
 import { z } from 'zod';
 
-loadDotenv();
+// `dotenv` must never override a variable that is already set in the real
+// environment. Without `override: false` the file's values silently win over
+// anything the shell, CI or test harness provided - which is how a local
+// `.env` could force the test suite to talk to a live Redis instance.
+loadDotenv({ override: false });
 
 const NODE_ENV = process.env.NODE_ENV ?? 'development';
 const isProduction = NODE_ENV === 'production';
@@ -194,7 +198,11 @@ export const config = {
   },
 
   redis: {
-    url: env.REDIS_URL,
+    // The test suite must be hermetic: it may not reach out to a real Redis
+    // instance, however the URL got into the environment. Beyond the
+    // unpredictability of shared state, every rate-limited request would pay
+    // a network round-trip, which is what made the suite crawl.
+    url: isTest ? undefined : env.REDIS_URL,
   },
 
   enrichment: {

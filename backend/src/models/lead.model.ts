@@ -15,6 +15,10 @@ import {
   type EnrichmentStatus,
 } from '../domain/enums.js';
 import { getModel } from './model-registry.js';
+import {
+  assessEnrichmentFreshness,
+  assessScoreFreshness,
+} from '../services/lead/freshness.service.js';
 
 export interface EnrichmentData {
   source: string;
@@ -192,6 +196,16 @@ const leadSchema = new Schema<LeadAttrs, LeadModelType>(
         ret.id = String(ret._id);
         delete ret._id;
         delete ret.__v;
+        // Surface score freshness on every lead response. A score that is
+        // quietly months old looks exactly like a score that is minutes old,
+        // and reps act on it either way.
+        ret.scoreFreshness = assessScoreFreshness(
+          ret.lastAnalyzedAt as Date | null,
+          ret.category as LeadCategory | null,
+        );
+        ret.enrichmentFreshness = assessEnrichmentFreshness(
+          ret.enrichment as { source?: string | null; fetchedAt?: Date | null } | null,
+        );
         return ret;
       },
     },

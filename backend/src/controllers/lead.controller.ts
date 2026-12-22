@@ -12,6 +12,30 @@ import type {
 } from '../dto/index.js';
 import { LEAD_STATUSES, isValidStatusTransition, type LeadStatus } from '../domain/enums.js';
 import { ValidationError } from '../utils/errors.js';
+import {
+  assessEnrichmentFreshness,
+  assessScoreFreshness,
+  decayScore,
+} from '../services/lead/freshness.service.js';
+import type { LeadDocument } from '../models/lead.model.js';
+
+function withFreshness(lead: LeadDocument) {
+  const json = typeof lead.toJSON === 'function' ? lead.toJSON() : lead;
+  const scoreFreshness = assessScoreFreshness(lead.lastAnalyzedAt, lead.category);
+  const enrichmentFreshness = assessEnrichmentFreshness(lead.enrichment);
+  const decayedScore =
+    typeof lead.score === 'number'
+      ? Math.round(decayScore(lead.score, scoreFreshness.ageDays, 0.7) * 10_000) / 10_000
+      : null;
+  return {
+    ...json,
+    freshness: {
+      score: scoreFreshness,
+      enrichment: enrichmentFreshness,
+      decayedScore,
+    },
+  };
+}
 
 function actorFrom(req: Request): Actor {
   return {
@@ -27,12 +51,12 @@ export function createLeadController(service: LeadService) {
     list: asyncRoute(async (req: Request, res: Response) => {
       const query = req.query as unknown as ListLeadsQueryDto;
       const result = await service.list(req.user!.id, query);
-      res.status(200).json({ data: result.items, meta: result.meta });
+      res.status(200).json({ data: result.items.map(withFreshness), meta: result.meta });
     }),
 
     getById: asyncRoute(async (req: Request, res: Response) => {
       const lead = await service.getById(req.user!.id, req.params.id!);
-      res.status(200).json({ data: lead });
+      res.status(200).json({ data: withFreshness(lead) });
     }),
 
     create: asyncRoute(async (req: Request, res: Response) => {

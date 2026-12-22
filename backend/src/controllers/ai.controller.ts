@@ -6,6 +6,7 @@ import type { AiService } from '../services/ai/ai.service.js';
 import { asyncRoute } from '../middleware/error-handler.js';
 import { Activity } from '../models/activity.model.js';
 import { AiAnalysis } from '../models/ai-analysis.model.js';
+import { Lead } from '../models/lead.model.js';
 import { paginate } from '../utils/pagination.js';
 import type { AnalysisQueryDto, ApprovalDto } from '../dto/index.js';
 import { NotFoundError } from '../utils/errors.js';
@@ -73,12 +74,39 @@ export function createAiController(service: AiService) {
     }),
 
     timeline: asyncRoute(async (req: Request, res: Response) => {
-      const activities = await Activity.find({ leadId: req.params.id })
+      // Enforce tenant ownership so one user cannot read another user's lead activity.
+      const lead = await Lead.findOne({
+        _id: req.params.id,
+        ownerId: req.user!.id,
+      })
+        .select('_id')
+        .lean()
+        .exec();
+      if (!lead) throw new NotFoundError('Lead');
+
+      const activities = await Activity.find({ leadId: lead._id })
         .sort({ createdAt: -1 })
         .limit(200)
         .lean()
         .exec();
       res.status(200).json({ data: activities });
+    }),
+
+    /**
+     * Reports how well the model has performed against this owner's own
+     * human decisions.
+     *
+     * This is the feedback loop that makes the scoring model accountable: if
+     * reviewers keep overriding one category, the report says so.
+     */
+    calibration: asyncRoute(async (req: Request, res: Response) => {
+      const days = req.query.days ? Number(req.query.days) : undefined;
+      const since =
+        typeof days === 'number' && Number.isFinite(days) && days > 0
+          ? new Date(Date.now() - days * 86_400_000)
+          : undefined;
+      const report = await service.calibrationReport(req.user!.id, since);
+      res.status(200).json({ data: report });
     }),
   };
 }

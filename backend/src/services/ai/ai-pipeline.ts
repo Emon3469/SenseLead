@@ -34,6 +34,10 @@ import {
   scanOutputForSecrets,
   type GuardrailFinding,
 } from './guardrails/guardrail.service.js';
+import { scanForThreats } from './guardrails/threat-scan.service.js';
+import { evaluatePolicy, stripRemoteImages, type PolicyEvaluation } from './guardrails/policy.service.js';
+import { assessDataQuality, type DataQualityAssessment } from '../lead/data-quality.service.js';
+import { buildEvidence, type LeadEvidence } from './evidence/evidence.service.js';
 import { formatContext, toCitations, type RetrievedChunk, type VectorStore } from './rag/retriever.js';
 import { buildInputSnapshot, buildPrompt } from './prompts/prompt-builder.js';
 import { evaluateHitl, type HitlEvaluation } from './hitl/hitl-policy.js';
@@ -56,10 +60,27 @@ export interface PipelineState {
   previousScore?: number | null;
   /** Populated by the enrich node. */
   enrichment: EnrichmentData | null;
+  /** Outcome of the enrichment attempt, if one was made. */
+  enrichmentStatus: 'success' | 'failed' | 'skipped' | 'not_attempted';
+  /**
+   * Data-quality assessment of the lead record.
+   *
+   * Populated before the model is called, so a lead that carries too little
+   * stated signal is routed to a human instead of being given a score that
+   * looks confident but rests on almost nothing.
+   */
+  dataQuality: DataQualityAssessment;
   /** Populated by the retrieve node. */
   chunks: RetrievedChunk[];
   /** Populated by the score node. */
   analysis: LeadAnalysis | null;
+  /**
+   * Field-level provenance for the verdict.
+   *
+   * Populated once the model has answered, so it can weigh the fields that
+   * actually informed the verdict rather than every field on the record.
+   */
+  evidence: LeadEvidence;
   provider: string;
   model: string;
   promptVersion: string;
@@ -74,6 +95,19 @@ export interface PipelineState {
     grounded: boolean;
     violations: string[];
     findings: GuardrailFinding[];
+  };
+  /**
+   * Ethical-use policy outcome.
+   *
+   * Separate from `guardrails` because the policy decides whether the lead
+   * should be scored at all, whereas guardrails decide whether the text is
+   * safe to send to the model.
+   */
+  policy: {
+    decision: 'allow' | 'review' | 'refuse';
+    reason: string | null;
+    triggeredRules: string[];
+    findings: PolicyEvaluation['findings'];
   };
   /** HITL verdict. */
   hitl: HitlEvaluation;
@@ -121,8 +155,27 @@ function initialState(input: PipelineInput, deps: PipelineDependencies): Pipelin
     previousCategory: input.previousCategory ?? null,
     previousScore: input.previousScore ?? null,
     enrichment: input.enrichment ?? null,
+    enrichmentStatus: input.enrichment ? 'success' : 'not_attempted',
+    dataQuality: assessDataQuality({
+      message: input.message ?? null,
+      company: input.company ?? null,
+      title: input.title ?? null,
+      email: input.email,
+      phone: input.phone ?? null,
+      enriched: Boolean(input.enrichment),
+    }),
     chunks: [],
     analysis: null,
+    evidence: buildEvidence({
+      stated: {
+        message: input.message ?? null,
+        company: input.company ?? null,
+        title: input.title ?? null,
+        email: input.email,
+        phone: input.phone ?? null,
+      },
+      enrichment: input.enrichment ?? null,
+    }),
     provider: deps.llm.name,
     model: deps.llm.model,
     promptVersion: config.ai.promptVersion,
@@ -135,6 +188,12 @@ function initialState(input: PipelineInput, deps: PipelineDependencies): Pipelin
       piiDetected: false,
       grounded: false,
       violations: [],
+      findings: [],
+    },
+    policy: {
+      decision: 'allow',
+      reason: null,
+      triggeredRules: [],
       findings: [],
     },
     hitl: { decision: 'reject', reason: null, triggeredRules: [] },
@@ -177,15 +236,127 @@ export async function runAnalysisPipeline(
       state.guardrails.violations.push('pii_detected_in_input');
     }
 
-    state.message = guardrailInput.sanitized.message;
-    state.company = guardrailInput.sanitized.company || state.company;
-    state.title = guardrailInput.sanitized.title || state.title;
+    // OWASP guidance: screen a normalised copy, and treat encoded, hidden or
+    // confusable content as a finding rather than silently stripping it.
+    // The threat scan is the hard-safety layer: injection, code injection,
+    // phishing and markup abuse. Scan EVERY untrusted field, not only message.
+    const untrustedFields: Array<{ key: 'message' | 'company' | 'title' | 'name' | 'email' | 'phone'; value: string }> = [
+      { key: 'message', value: state.message ?? '' },
+      { key: 'company', value: state.company ?? '' },
+      { key: 'title', value: state.title ?? '' },
+      { key: 'name', value: state.name ?? '' },
+      { key: 'email', value: state.email ?? '' },
+      { key: 'phone', value: state.phone ?? '' },
+    ];
+    let anyThreatDetected = false;
+    const threatSanitized: Partial<Record<'message' | 'company' | 'title' | 'name', string>> = {};
+    for (const { key, value } of untrustedFields) {
+      if (!value) continue;
+      const threat = scanForThreats(value);
+      if (threat.detected) {
+        anyThreatDetected = true;
+        for (const finding of threat.findings) {
+          state.guardrails.findings.push({
+            rule: finding.rule,
+            severity: finding.severity,
+            excerpt: key === 'message' ? finding.excerpt : `[${key}] ${finding.excerpt}`,
+          });
+        }
+      }
+      if (key === 'message' || key === 'company' || key === 'title' || key === 'name') {
+        threatSanitized[key] = threat.sanitized;
+      }
+    }
+    if (anyThreatDetected) {
+      state.guardrails.injectionDetected = true;
+      state.guardrails.violations.push('threat_detected');
+    }
+
+    // The ethical-use policy decides whether the lead should be scored at all.
+    // It runs over the *original* message so a privacy or fairness request is
+    // not hidden by the sanitiser.
+    const policy = evaluatePolicy({
+      message: state.message,
+      name: state.name,
+      company: state.company,
+      title: state.title,
+      email: state.email,
+      phone: state.phone,
+    });
+    state.policy = {
+      decision: policy.decision,
+      reason: policy.decision === 'allow' ? null : policy.reason,
+      triggeredRules: policy.triggeredRules,
+      findings: policy.findings,
+    };
+    if (policy.decision === 'refuse') {
+      state.guardrails.violations.push('policy_refused');
+    } else if (policy.decision === 'review') {
+      state.guardrails.violations.push('policy_review_required');
+    }
+
+    // A refused lead must never reach the model.
+    if (policy.blocked) {
+      state.outcome = 'rejected';
+      state.error = policy.reason;
+      return state;
+    }
+
+    state.message = stripRemoteImages(
+      threatSanitized.message !== undefined
+        ? applyInputGuardrails({ message: threatSanitized.message }).sanitized.message
+        : guardrailInput.sanitized.message,
+    );
+    state.company = stripRemoteImages(
+      ((threatSanitized.company !== undefined && threatSanitized.company !== ''
+        ? threatSanitized.company
+        : guardrailInput.sanitized.company) || state.company) ?? '',
+    );
+    state.title = stripRemoteImages(
+      ((threatSanitized.title !== undefined && threatSanitized.title !== ''
+        ? threatSanitized.title
+        : guardrailInput.sanitized.title) || state.title) ?? '',
+    );
+    state.name = stripRemoteImages(
+      ((threatSanitized.name !== undefined && threatSanitized.name !== ''
+        ? threatSanitized.name
+        : guardrailInput.sanitized.name) || state.name) ?? '',
+    );
 
     // ── Node 2: enrichment ─────────────────────────────────────────────
     if (!state.enrichment && deps.onEnrich) {
       // The enrichment service is invoked by the caller and injected here.
       // Keeping the node explicit makes the graph readable and testable.
       log.debug({ leadId: state.leadId }, 'Enrichment supplied by caller');
+    }
+
+    // ── Node 2b: data-quality assessment ───────────────────────────────
+    // A verdict is only as trustworthy as the record it was computed from.
+    // This runs before the model so an under-specified lead is routed to a
+    // human rather than given a confident, unfounded score.
+    state.dataQuality = assessDataQuality({
+      message: state.message,
+      company: state.company,
+      title: state.title,
+      email: state.email,
+      phone: state.phone,
+      enriched: Boolean(state.enrichment),
+      enrichmentFailed: state.enrichmentStatus === 'failed',
+    });
+
+    // A lead with insufficient stated signal is not scored automatically.
+    // "Unknown is safer than fake confidence" - the gap is reported instead.
+    if (state.dataQuality.insufficientData) {
+      state.guardrails.violations.push('insufficient_data');
+      state.outcome = 'pending_approval';
+      state.hitl = {
+        decision: 'require_approval',
+        reason:
+          `${state.dataQuality.explanation} ` +
+          `Next step: ${state.dataQuality.recommendation}.`,
+        triggeredRules: ['insufficient_data'],
+      };
+      return state;
     }
 
     // ── Node 3: retrieve grounding context ─────────────────────────────
@@ -254,6 +425,21 @@ export async function runAnalysisPipeline(
     }
 
     state.analysis = completion.analysis;
+    // Rebuild the evidence now that the model's signals and confidence are
+    // known, so each field's weight reflects how much it actually informed
+    // the verdict rather than a fixed prior.
+    state.evidence = buildEvidence({
+      stated: {
+        message: state.message,
+        company: state.company,
+        title: state.title,
+        email: state.email,
+        phone: state.phone,
+      },
+      enrichment: state.enrichment,
+      signals: completion.analysis.signals ?? null,
+      confidence: completion.analysis.confidence,
+    });
     state.rawOutput = completion.rawText.slice(0, 20000);
     state.usage = completion.usage;
     state.provider = completion.provider;

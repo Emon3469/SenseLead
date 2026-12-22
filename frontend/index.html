@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SenseLead (LeadForge AI) — Guarded Lead Management</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <!-- Auth View -->
+    <div id="auth-view" class="auth-shell">
+      <div class="auth-card">
+        <div class="brand">
+          <div class="brand-mark">SL</div>
+          <div>
+            <h1>SenseLead</h1>
+            <p class="subtitle">Explainable, guarded, human-supervised lead qualification</p>
+          </div>
+        </div>
+
+        <div class="tabs auth-tabs">
+          <button type="button" class="tab active" data-auth-tab="login">Sign In</button>
+          <button type="button" class="tab" data-auth-tab="register">Create Account</button>
+        </div>
+
+        <form id="auth-form" class="stack">
+          <div id="auth-name-group" class="field hidden">
+            <label for="auth-name">Full Name</label>
+            <input id="auth-name" type="text" placeholder="Alex Morgan" autocomplete="name" />
+          </div>
+          <div class="field">
+            <label for="auth-email">Work Email</label>
+            <input id="auth-email" type="email" required placeholder="agent@leadforge.dev" autocomplete="email" />
+          </div>
+          <div class="field">
+            <label for="auth-password">Password</label>
+            <input id="auth-password" type="password" required placeholder="••••••••" autocomplete="current-password" />
+          </div>
+          <div class="field">
+            <label for="api-base-url">Backend API URL</label>
+            <input id="api-base-url" type="url" value="http://localhost:4000/api" required />
+          </div>
+          <div id="auth-error" class="alert error hidden"></div>
+          <button type="submit" id="auth-submit" class="btn primary full">Sign In</button>
+        </form>
+
+        <div class="demo-row">
+          <span class="muted">Demo presets:</span>
+          <button type="button" class="btn ghost sm" id="fill-agent">Agent</button>
+          <button type="button" class="btn ghost sm" id="fill-admin">Admin</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main App View -->
+    <div id="app-view" class="app-shell hidden">
+      <header class="topbar">
+        <div class="brand compact">
+          <div class="brand-mark sm">SL</div>
+          <div>
+            <strong>SenseLead</strong>
+            <span class="badge-inline">LeadForge AI</span>
+          </div>
+        </div>
+        <nav class="nav">
+          <button type="button" class="nav-btn active" data-view="leads">Leads</button>
+          <button type="button" class="nav-btn" data-view="approvals">
+            Approvals <span id="approval-count" class="pill warn">0</span>
+          </button>
+          <button type="button" class="nav-btn" data-view="calibration">Calibration</button>
+        </nav>
+        <div class="user-menu">
+          <span id="user-badge" class="muted"></span>
+          <button type="button" id="logout-btn" class="btn ghost sm">Logout</button>
+        </div>
+      </header>
+
+      <main class="container">
+        <div id="global-toast" class="toast hidden"></div>
+
+        <!-- Stats Row -->
+        <section class="stats-grid" id="stats-grid">
+          <div class="stat-card">
+            <span class="stat-label">Total Leads</span>
+            <strong id="stat-total">0</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Hot Leads</span>
+            <strong id="stat-hot" class="text-hot">0</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Warm Leads</span>
+            <strong id="stat-warm" class="text-warm">0</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Enriched</span>
+            <strong id="stat-enriched">0</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Pending HITL</span>
+            <strong id="stat-pending" class="text-warn">0</strong>
+          </div>
+        </section>
+
+        <!-- Leads View -->
+        <section id="view-leads" class="panel-view">
+          <div class="toolbar">
+            <input id="search-input" type="search" placeholder="Search name, email, company, message..." />
+            <select id="filter-status">
+              <option value="">All Statuses</option>
+              <option value="New">New</option>
+              <option value="Contacted">Contacted</option>
+              <option value="Qualified">Qualified</option>
+              <option value="Closed">Closed</option>
+            </select>
+            <select id="filter-category">
+              <option value="">All Categories</option>
+              <option value="Hot">Hot</option>
+              <option value="Warm">Warm</option>
+              <option value="Cold">Cold</option>
+            </select>
+            <button type="button" id="refresh-btn" class="btn ghost">Refresh</button>
+            <button type="button" id="new-lead-btn" class="btn primary">+ New Lead</button>
+          </div>
+
+          <div class="split-layout">
+            <div class="card table-card">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Lead</th>
+                    <th>Status</th>
+                    <th>AI Score</th>
+                    <th>Freshness</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="leads-tbody">
+                  <tr><td colspan="5" class="empty">Loading leads...</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Lead Detail / AI Verdict Panel -->
+            <aside id="detail-panel" class="card detail-card">
+              <p class="empty">Select a lead to inspect its AI verdict, guardrails, ethical policy, and timeline.</p>
+            </aside>
+          </div>
+        </section>
+
+        <!-- HITL Approvals View -->
+        <section id="view-approvals" class="panel-view hidden">
+          <div class="card">
+            <div class="card-header">
+              <h2>Human-in-the-Loop Approval Queue</h2>
+              <p class="muted">
+                High-impact verdicts, sparse records, and flagged content pause here before modifying a lead.
+              </p>
+            </div>
+            <div id="approvals-list" class="stack"></div>
+          </div>
+        </section>
+
+        <!-- Calibration View -->
+        <section id="view-calibration" class="panel-view hidden">
+          <div class="card">
+            <div class="card-header">
+              <h2>Model Calibration Report</h2>
+              <p class="muted">
+                Tracks agreement between AI verdicts and human reviewer decisions to surface drift.
+              </p>
+            </div>
+            <div id="calibration-body" class="stack"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Create / Edit Lead Modal -->
+    <div id="lead-modal" class="modal hidden">
+      <div class="modal-backdrop" data-close-modal></div>
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3 id="modal-title">New Lead</h3>
+          <button type="button" class="btn ghost sm" data-close-modal>✕</button>
+        </div>
+        <form id="lead-form" class="stack">
+          <input type="hidden" id="lead-id" />
+          <div class="grid-2">
+            <div class="field">
+              <label for="lead-name">Name *</label>
+              <input id="lead-name" required placeholder="Priya Raman" />
+            </div>
+            <div class="field">
+              <label for="lead-email">Email *</label>
+              <input id="lead-email" type="email" required placeholder="priya@northwind.io" />
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="lead-company">Company</label>
+              <input id="lead-company" placeholder="Northwind Logistics" />
+            </div>
+            <div class="field">
+              <label for="lead-title">Job Title</label>
+              <input id="lead-title" placeholder="VP of Revenue Operations" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="lead-phone">Phone</label>
+            <input id="lead-phone" placeholder="+1 415 555 0101" />
+          </div>
+          <div class="field">
+            <label for="lead-message">Message / Inquiry</label>
+            <textarea id="lead-message" rows="4" placeholder="We need pricing for 40 seats and SSO before Q3 kickoff."></textarea>
+          </div>
+          <div id="lead-form-error" class="alert error hidden"></div>
+          <div class="modal-footer">
+            <button type="button" class="btn ghost" data-close-modal>Cancel</button>
+            <button type="submit" class="btn primary">Save Lead</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

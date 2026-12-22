@@ -119,6 +119,12 @@ export class RedisCacheStore implements CacheStore {
    */
   async ping(): Promise<boolean> {
     try {
+      // With `lazyConnect: true` and `enableOfflineQueue: false`, calling
+      // `ping()` before `connect()` fails immediately because the socket is
+      // not open yet. Connect explicitly when not already connected/ready.
+      if (this.redis.status === 'wait' || this.redis.status === 'close' || this.redis.status === 'end') {
+        await this.redis.connect();
+      }
       const reply = await this.redis.ping();
       this.healthy = reply === 'PONG';
       return this.healthy;

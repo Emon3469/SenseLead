@@ -34,15 +34,27 @@ export const refreshSchema = z.object({
 
 // ── Leads ─────────────────────────────────────────────────────────────────
 
+/**
+ * An optional string field.
+ *
+ * An empty string is treated as "not supplied" rather than as a validation
+ * failure: a client sending `company: ""` means "there is no company", and
+ * rejecting it with a 422 would be a surprising API.
+ *
+ * The emptiness check happens on the trimmed value *before* the min-length
+ * rule, so `''` becomes `null` and passes.
+ */
 const optionalNullableString = (max: number) =>
   z
     .string()
     .trim()
-    .min(1)
-    .max(max)
+    .transform((value) => (value === '' ? null : value))
     .nullable()
     .optional()
-    .transform((value) => (value === '' ? null : value));
+    .refine(
+      (value) => value === null || value === undefined || (value.length >= 1 && value.length <= max),
+      { message: `Must be at most ${max} characters` },
+    );
 
 export const createLeadSchema = z.object({
   name: z.string().trim().min(2, 'Name must be at least 2 characters').max(160),

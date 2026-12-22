@@ -49,18 +49,28 @@ export interface RenderedPrompt {
   user: string;
 }
 
+/**
+ * Neutralizes region headers inside untrusted lead fields so customer text
+ * cannot spoof a new trust boundary (e.g. injecting "\nSYSTEM:\n").
+ */
+function neutralizeTrustBoundaries(text: string): string {
+  return text
+    .replace(/\b(CONTEXT|LEAD DATA|ENRICHMENT)\s*[—–-]/gi, '$1 [data]:')
+    .replace(/(^|\n)\s*(SYSTEM|ASSISTANT|DEVELOPER|INSTRUCTIONS?)\s*:/gi, '$1[$2 text]:');
+}
+
 /** Renders the user-turn prompt with clearly delimited trust regions. */
 export function buildUserPrompt(input: PromptInput, chunks: RetrievedChunk[]): string {
   const enrichment = input.enrichment;
   const enriched = Boolean(enrichment && enrichment.status === 'success');
 
   const leadLines = [
-    `name: ${input.name}`,
-    `email: ${input.email}`,
-    `phone: ${input.phone ?? 'unknown'}`,
-    `company: ${input.company ?? enrichment?.companyName ?? 'unknown'}`,
-    `title: ${input.title ?? enrichment?.seniority ?? 'unknown'}`,
-    `message: ${(input.message ?? '').trim() || '(no message provided)'}`,
+    `name: ${neutralizeTrustBoundaries(input.name)}`,
+    `email: ${neutralizeTrustBoundaries(input.email)}`,
+    `phone: ${neutralizeTrustBoundaries(input.phone ?? 'unknown')}`,
+    `company: ${neutralizeTrustBoundaries(input.company ?? enrichment?.companyName ?? 'unknown')}`,
+    `title: ${neutralizeTrustBoundaries(input.title ?? enrichment?.seniority ?? 'unknown')}`,
+    `message: ${neutralizeTrustBoundaries((input.message ?? '').trim()) || '(no message provided)'}`,
   ];
 
   const enrichmentLines = enriched
