@@ -42,7 +42,7 @@ const csvFromEnv = z
   .transform((raw) =>
     (raw ?? '')
       .split(',')
-      .map((item) => item.trim())
+      .map((item) => item.trim().replace(/\/+$/, ''))
       .filter(Boolean),
   );
 

@@ -166,6 +166,15 @@ export async function createApp(overrides: AppOverrides = {}): Promise<Express> 
   app.use('/api/ai', limiters.ai);
 
   // ── Routes ────────────────────────────────────────────────────────────
+  app.get('/', (_req: Request, res: Response) => {
+    res.status(200).json({
+      status: 'ok',
+      service: 'leadforge-ai',
+      api: '/api',
+      health: '/api/health',
+    });
+  });
+
   const deps: RouterDeps = { authService, leadService, aiService, enrichmentService };
   app.use('/api', buildRouter(deps));
 
