@@ -36,10 +36,14 @@ SenseLead/
 │   │       └── lead/         # Lead CRUD, data quality + email hygiene, freshness & decay
 │   ├── tests/                # 431 unit, adversarial, integration & specialist E2E tests
 │   └── README.md             # Deep-dive backend & API reference
-└── frontend/                 # Clean, zero-build RevOps web UI
-    ├── index.html
-    ├── styles.css
-    └── app.js
+└── frontend/                 # Next.js 14 (App Router) + TypeScript + Tailwind + shadcn/ui-style workspace
+    ├── src/
+    │   ├── app/              # /login, /register, /dashboard, /leads (Kanban), /contacts (Master-Detail), /approvals, /analyses, /calibration, /settings
+    │   ├── components/       # UI primitives, deep-navy AppShell, LeadModal, AI/Guardrail/Policy verdict panel
+    │   └── lib/              # Typed API client (with auto refresh-token rotation), types, utilities
+    ├── vercel.json           # Ready for Vercel deployment
+    └── .env.example          # NEXT_PUBLIC_API_URL
+render.yaml                   # Ready for Render backend Blueprint deployment
 ```
 
 ---
@@ -73,20 +77,27 @@ npm run dev
 
 The API runs at `http://localhost:4000` (health check: `GET http://localhost:4000/api/health`).
 
-### 2. Open the Frontend UI
-
-No build step is needed. Serve `frontend/` with any static server (so browser `fetch` / `localStorage` work cleanly):
+### 2. Start the Next.js Frontend UI
 
 ```bash
-npx serve frontend -l 5173
+cd frontend
+npm install
+cp .env.example .env.local
+npm run dev
 ```
 
-Open `http://localhost:5173`, sign in with the seeded demo presets (`Agent` or `Admin`), and test:
-- Lead CRUD, search, status/category filters, and workflow transitions
-- **Run AI Analysis** with live verdict, BANT signals, policy clause, guardrail findings, email hygiene, and evidence provenance
-- **Freshness & Decay badges** (`Fresh` / `Aging` / `Stale` + decayed score)
-- **HITL Approval Queue** (Approve / Override / Deny)
-- **Calibration Report** and per-lead **Activity Timeline**
+Open `http://localhost:3000`, sign in with the seeded demo presets (`Fill Agent` or `Fill Admin`), and explore:
+- **Leads Board (`/leads`)**: Salessage-style Kanban board + Table toggle, smart-view filters, drag-and-drop status transitions, CSV export, quick AI analyze, freshness badges.
+- **Contacts (`/contacts`)**: Marketprod-style master-detail profile with underlined tabs (`Contact info`, `AI & Guardrails`, `Activity`).
+- **HITL Approvals (`/approvals`)**: Approve, Override (`Hot`/`Warm`/`Cold`), or Deny with reviewer notes.
+- **AI Analyses (`/analyses`)**: Full audit log of verdicts, policy refusals, latency, and providers.
+- **Calibration (`/calibration`)**: Agreement rate, override rate, per-category accuracy, over/under-called tiers, and missing signals.
+- **Dashboard (`/dashboard`) & Settings (`/settings`)**: Live pipeline stats, active JWT sessions, revoke-all, and live backend health check.
+
+### 3. Deploy to Vercel (Frontend) & Render (Backend)
+
+- **Backend on Render**: Connect this repo in Render and apply [render.yaml](render.yaml) (Blueprint). Fill in `MONGODB_URI`, `REDIS_URL` (optional), and `CORS_ORIGINS` (your Vercel URL, e.g. `https://senselead.vercel.app`). `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` auto-generate.
+- **Frontend on Vercel**: Import the repo with **Root Directory** set to `frontend` ([frontend/vercel.json](frontend/vercel.json) is preconfigured). Set `NEXT_PUBLIC_API_URL` to `https://<your-render-service>.onrender.com/api`.
 
 ### 3. Run Tests, Typecheck & Build
 
@@ -175,6 +186,6 @@ All code was reviewed, verified by automated tests (`431/431` passing), typechec
 ## Known Limitations
 
 - `AI_PROVIDER=mock` and `ENRICHMENT_PROVIDER=mock` are enabled by default in `.env.example` so reviewers can run the full workflow locally without paid API keys; switch them to live providers (`openai`/`anthropic`/`gemini` and `hunter`) with valid keys for production use.
-- The frontend (`frontend/`) is intentionally lightweight (zero-build vanilla HTML/CSS/JS) to prioritize clarity, functionality, and fast local evaluation over framework complexity.
+- The frontend (`frontend/`) is built with Next.js 14 (App Router), TypeScript, Tailwind CSS, and accessible shadcn/ui-style primitives. All 10 routes compile statically with zero errors and connect synchronously to the backend API with automatic refresh-token rotation.
 - Keyword-based RAG retrieval ships with local markdown ICP docs; scaling to thousands of documents would benefit from vector embeddings.
 - Guardrails are deterministic and rule/normalization-based for speed, auditability, and zero external latency; pairing them with a dedicated classifier model would further increase recall on novel phrasing in production.

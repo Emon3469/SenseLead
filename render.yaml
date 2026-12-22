@@ -1,0 +1,51 @@
+# Render Blueprint for SenseLead (LeadForge AI) Backend API
+# Deploy from the repository root using Render Blueprints.
+services:
+  - type: web
+    name: senselead-api
+    runtime: node
+    rootDir: backend
+    plan: free
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: HOST
+        value: 0.0.0.0
+      - key: MONGODB_URI
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: JWT_ACCESS_TTL
+        value: 15m
+      - key: JWT_REFRESH_TTL
+        value: 7d
+      - key: ENRICHMENT_PROVIDER
+        value: mock
+      - key: HUNTER_API_KEY
+        sync: false
+      - key: AI_PROVIDER
+        value: mock
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: PII_REDACTION_ENABLED
+        value: "true"
+      - key: LOG_LEVEL
+        value: info
+      - key: METRICS_ENABLED
+        value: "true"
