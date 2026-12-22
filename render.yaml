@@ -1,3 +1,7 @@
+# Render Blueprint for SenseLead (LeadForge AI) Backend API (Docker runtime)
+# Deploy from the repository root using Render Blueprints.
+# Frontend deploys natively to Vercel via frontend/vercel.json (Root Directory: frontend).
+# Note: Render injects PORT automatically for Docker web services — do not hardcode it.
 services:
   - type: web
     name: senselead-api
@@ -11,7 +15,11 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: HOST
+        value: 0.0.0.0
       - key: MONGODB_URI
+        sync: false
+      - key: REDIS_URL
         sync: false
       - key: CORS_ORIGINS
         sync: false
@@ -19,3 +27,25 @@ services:
         generateValue: true
       - key: JWT_REFRESH_SECRET
         generateValue: true
+      - key: JWT_ACCESS_TTL
+        value: 15m
+      - key: JWT_REFRESH_TTL
+        value: 7d
+      - key: ENRICHMENT_PROVIDER
+        value: mock
+      - key: HUNTER_API_KEY
+        sync: false
+      - key: AI_PROVIDER
+        value: mock
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: PII_REDACTION_ENABLED
+        value: "true"
+      - key: LOG_LEVEL
+        value: info
+      - key: METRICS_ENABLED
+        value: "true"
