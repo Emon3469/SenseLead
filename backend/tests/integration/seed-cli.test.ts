@@ -109,7 +109,7 @@ describe('seed CLI (subprocess)', () => {
     expect((admin as unknown as Record<string, unknown>).passwordHash).toBeUndefined();
 
     const leads = await Lead.find({ ownerId: admin!._id, isDeleted: false }).exec();
-    expect(leads).toHaveLength(8);
+    expect(leads).toHaveLength(14);
 
     const knowledge = await KnowledgeDoc.countDocuments().exec();
     expect(knowledge).toBeGreaterThan(0);
@@ -125,7 +125,7 @@ describe('seed CLI (subprocess)', () => {
 
     // Users are reused, not duplicated, and no duplicate leads are created.
     expect(await User.countDocuments({ email: 'seed.admin@example.com' }).exec()).toBe(1);
-    expect(leads).toHaveLength(8);
+    expect(leads).toHaveLength(14);
   }, 120_000);
 
   it('--reset wipes and recreates the demo leads', async () => {
@@ -136,7 +136,7 @@ describe('seed CLI (subprocess)', () => {
     const admin = await User.findOne({ email: 'seed.admin@example.com' }).exec();
     const leads = await Lead.find({ ownerId: admin!._id, isDeleted: false }).exec();
 
-    expect(leads).toHaveLength(8);
+    expect(leads).toHaveLength(14);
   }, 120_000);
 
   it('honours the SEED_ADMIN_* environment overrides', async () => {
