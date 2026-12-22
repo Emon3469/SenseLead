@@ -1,0 +1,27 @@
+# Dependencies & build output
+node_modules
+dist
+coverage
+*.tsbuildinfo
+
+# Environment & secrets — NEVER copy into image
+.env
+.env.*
+!.env.example
+
+# Tests, docs, scripts & editor files
+tests
+docs
+scripts
+README.md
+.eslintrc.cjs
+.prettierrc
+vitest.config.ts
+.git
+.gitignore
+.vscode
+.idea
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

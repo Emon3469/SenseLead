@@ -1,0 +1,30 @@
+SenseLead Docker deploy - Render / Railway
+
+Files:
+- backend/Dockerfile  -> put in repo at backend/Dockerfile
+- frontend/Dockerfile -> put in repo at frontend/Dockerfile
+Do NOT put .env or any secret in the image or in git. Set env vars in the Render/Railway dashboard.
+
+RENDER (two Web Services, Docker runtime)
+1. Backend service: New > Web Service > connect repo. Runtime: Docker.
+   Root Directory: backend. Dockerfile Path: ./Dockerfile
+   Env vars: NODE_ENV=production, HOST=0.0.0.0, MONGODB_URI, JWT_ACCESS_SECRET,
+   JWT_REFRESH_SECRET, CORS_ORIGINS=<frontend URL>, REDIS_URL (optional),
+   AI_PROVIDER / ENRICHMENT_PROVIDER + their API keys if live.
+   Render injects PORT automatically; do not hardcode it.
+   Health check path: /api/health
+2. Frontend service: same, Root Directory: frontend.
+   Env var (needed at build time): NEXT_PUBLIC_API_URL=https://<backend>.onrender.com/api
+   After first deploy, set backend CORS_ORIGINS to the frontend URL and redeploy backend.
+
+RAILWAY (two services from same repo)
+1. Backend service: Settings > Root Directory: backend. Railway auto-detects the Dockerfile.
+   Add the same env vars as above in Variables. Railway injects PORT.
+2. Frontend service: Root Directory: frontend.
+   Variable NEXT_PUBLIC_API_URL=https://<backend-domain>/api
+   (Railway passes variables as build args, so it is baked in correctly.)
+   Generate a public domain for each service, then update CORS_ORIGINS on backend.
+
+Notes
+- Backend image includes src/knowledge (RAG docs are read at runtime).
+- Rotate any secret that was ever shared in chat/email before going live.

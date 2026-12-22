@@ -1,0 +1,21 @@
+# Dependencies & build output
+node_modules
+.next
+out
+*.tsbuildinfo
+
+# Environment & secrets — NEVER copy into image
+.env
+.env.*
+!.env.example
+
+# Platform & editor files
+.vercel
+.git
+.gitignore
+.vscode
+.idea
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
