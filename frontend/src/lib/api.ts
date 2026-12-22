@@ -13,8 +13,20 @@ import type {
   User,
 } from './types';
 
-export const DEFAULT_API_URL =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, '') || 'http://localhost:4000/api';
+/**
+ * Normalizes any API base URL so every request targets `<origin>/api/...`.
+ * - Trims whitespace and trailing slashes
+ * - Collapses duplicate `/api/api` suffixes
+ * - Appends `/api` automatically when omitted (prevents `POST /auth/login` 404s)
+ */
+export function normalizeApiBaseUrl(raw?: string | null): string {
+  const cleaned = (raw ?? '').trim().replace(/\/+$/, '');
+  if (!cleaned) return 'http://localhost:4000/api';
+  const collapsed = cleaned.replace(/(\/api)+$/i, '/api');
+  return /\/api$/i.test(collapsed) ? collapsed : `${collapsed}/api`;
+}
+
+export const DEFAULT_API_URL = normalizeApiBaseUrl(process.env.NEXT_PUBLIC_API_URL);
 
 const STORAGE_KEYS = {
   accessToken: 'senselead_access_token',
@@ -39,12 +51,34 @@ export class ApiError extends Error {
 
 export function getApiBaseUrl(): string {
   if (typeof window === 'undefined') return DEFAULT_API_URL;
-  return (localStorage.getItem(STORAGE_KEYS.apiUrl) || DEFAULT_API_URL).replace(/\/+$/, '');
+  const saved = localStorage.getItem(STORAGE_KEYS.apiUrl);
+  if (!saved) return DEFAULT_API_URL;
+  const normalized = normalizeApiBaseUrl(saved);
+  // Self-heal stale or malformed overrides (e.g. missing `/api` or trailing `/`).
+  if (normalized === DEFAULT_API_URL) {
+    localStorage.removeItem(STORAGE_KEYS.apiUrl);
+  } else if (normalized !== saved) {
+    localStorage.setItem(STORAGE_KEYS.apiUrl, normalized);
+  }
+  return normalized;
 }
 
-export function setApiBaseUrl(url: string) {
-  if (typeof window === 'undefined') return;
-  localStorage.setItem(STORAGE_KEYS.apiUrl, url.replace(/\/+$/, ''));
+export function setApiBaseUrl(url: string): string {
+  const normalized = normalizeApiBaseUrl(url);
+  if (typeof window === 'undefined') return normalized;
+  if (normalized === DEFAULT_API_URL) {
+    localStorage.removeItem(STORAGE_KEYS.apiUrl);
+  } else {
+    localStorage.setItem(STORAGE_KEYS.apiUrl, normalized);
+  }
+  return normalized;
+}
+
+export function resetApiBaseUrl(): string {
+  if (typeof window !== 'undefined') {
+    localStorage.removeItem(STORAGE_KEYS.apiUrl);
+  }
+  return DEFAULT_API_URL;
 }
 
 export function getStoredTokens() {

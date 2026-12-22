@@ -9,14 +9,14 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, Input } from '@/components/ui/primitives';
 import { useAuth } from '@/components/providers/auth-provider';
-import { api, getApiBaseUrl, setApiBaseUrl } from '@/lib/api';
+import { api, DEFAULT_API_URL, getApiBaseUrl, resetApiBaseUrl, setApiBaseUrl } from '@/lib/api';
 import type { SessionInfo } from '@/lib/types';
 import { formatDateTime } from '@/lib/utils';
 
 export default function SettingsPage() {
   const { user, logout } = useAuth();
   const router = useRouter();
-  const [apiUrl, setApiUrl] = React.useState('http://localhost:4000/api');
+  const [apiUrl, setApiUrl] = React.useState(DEFAULT_API_URL);
   const [health, setHealth] = React.useState<{
     status: string;
     service: string;
@@ -41,7 +41,7 @@ export default function SettingsPage() {
   }, []);
 
   const handleSaveApiUrl = async () => {
-    setApiBaseUrl(apiUrl);
+    setApiUrl(setApiBaseUrl(apiUrl));
     try {
       const res = await api.health();
       setHealth(res);
@@ -51,6 +51,19 @@ export default function SettingsPage() {
       setHealth(null);
       setHealthError((err as Error).message);
       toast.error('Could not reach backend health endpoint');
+    }
+  };
+
+  const handleResetApiUrl = async () => {
+    setApiUrl(resetApiBaseUrl());
+    try {
+      const res = await api.health();
+      setHealth(res);
+      setHealthError(null);
+      toast.success('Reset to default backend API URL');
+    } catch (err) {
+      setHealth(null);
+      setHealthError((err as Error).message);
     }
   };
 
@@ -108,6 +121,9 @@ export default function SettingsPage() {
             />
             <Button variant="primary" size="sm" onClick={handleSaveApiUrl}>
               Save &amp; Test Health
+            </Button>
+            <Button variant="outline" size="sm" onClick={handleResetApiUrl}>
+              Reset Default
             </Button>
           </div>
           {health && (

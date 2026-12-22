@@ -27,6 +27,7 @@ import { MongoKnowledgeRetriever } from './services/ai/rag/retriever.js';
 import type { LlmProvider } from './services/ai/llm/llm-provider.js';
 import type { VectorStore } from './services/ai/rag/retriever.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
+import { AppError } from './utils/errors.js';
 import { getRateLimiters } from './middleware/rate-limit.js';
 import {
   contentSecurityPolicy,
@@ -106,11 +107,17 @@ export async function createApp(overrides: AppOverrides = {}): Promise<Express> 
         callback(null, true);
         return;
       }
-      if (config.cors.origins.includes(origin) || config.cors.origins.includes('*')) {
+      const normalizedOrigin = origin.replace(/\/+$/, '');
+      if (config.cors.origins.includes(normalizedOrigin) || config.cors.origins.includes('*')) {
         callback(null, true);
         return;
       }
-      callback(new Error(`Origin ${origin} is not allowed by CORS`));
+      callback(
+        new AppError(`Origin ${origin} is not allowed by CORS`, {
+          code: 'FORBIDDEN',
+          statusCode: 403,
+        }),
+      );
     },
     credentials: true,
     exposedHeaders: ['X-Request-Id', 'RateLimit', 'RateLimit-Policy'],

@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { BarChart3, Lock, ShieldCheck, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/components/providers/auth-provider';
-import { getApiBaseUrl, setApiBaseUrl } from '@/lib/api';
+import { DEFAULT_API_URL, getApiBaseUrl, setApiBaseUrl } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/primitives';
 
@@ -15,7 +15,7 @@ export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = React.useState('');
   const [password, setPassword] = React.useState('');
-  const [apiUrl, setApiUrl] = React.useState('http://localhost:4000/api');
+  const [apiUrl, setApiUrl] = React.useState(DEFAULT_API_URL);
   const [showApiConfig, setShowApiConfig] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
@@ -33,7 +33,9 @@ export default function LoginPage() {
     setError(null);
     setSubmitting(true);
     try {
-      setApiBaseUrl(apiUrl);
+      if (showApiConfig) {
+        setApiUrl(setApiBaseUrl(apiUrl));
+      }
       await login(email.trim(), password);
       toast.success('Welcome back to SenseLead');
       router.replace('/leads');
